@@ -1,0 +1,216 @@
+{% extends "energy/base.html" %}
+{% load static %}
+{% block title %}EcoSmart | Dashboard{% endblock %}
+{% block heading %}Energy{% endblock %}
+
+{% block content %}
+<div class="print-only"><h1 class="font-display text-2xl font-bold">EcoSmart: Energy Consumption &amp; Bill Predictor</h1>
+  <p class="hint">Numerical Analysis Lab report</p></div>
+<!-- ================= 1. OVERVIEW ================= -->
+<section id="overview">
+  <div class="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+    <div class="card reveal">
+      <div class="flex items-center justify-between"><p class="label">Monthly consumption</p><i data-lucide="zap" class="text-volt w-4 h-4"></i></div>
+      <p class="stat text-volt mt-2" id="kpi-kwh">0</p>
+      <p class="hint mt-1" id="kpi-kwh-sub">&nbsp;</p>
+    </div>
+    <div class="card reveal">
+      <div class="flex items-center justify-between"><p class="label">Predicted monthly bill</p><i data-lucide="receipt" class="text-sun w-4 h-4"></i></div>
+      <p class="stat text-sun mt-2" id="kpi-bill">0</p>
+      <p class="hint mt-1" id="kpi-bill-sub">&nbsp;</p>
+    </div>
+    <div class="card reveal">
+      <div class="flex items-center justify-between"><p class="label">Expected next month</p><i data-lucide="trending-up" class="text-leaf w-4 h-4"></i></div>
+      <p class="stat text-leaf mt-2" id="kpi-next">0</p>
+      <p class="hint mt-1" id="kpi-next-sub">&nbsp;</p>
+    </div>
+    <div class="card reveal">
+      <div class="flex items-center justify-between"><p class="label">Possible savings</p><i data-lucide="piggy-bank" class="text-iris w-4 h-4"></i></div>
+      <p class="stat text-iris mt-2" id="kpi-save">0</p>
+      <p class="hint mt-1" id="kpi-save-sub">&nbsp;</p>
+    </div>
+  </div>
+
+  <div class="card reveal mt-5">
+    <div class="grid gap-4 md:grid-cols-4 items-end">
+      <div><label class="label">Target monthly bill (Rs)</label>
+        <input id="in-target" type="number" min="1" step="100" class="field mt-1" placeholder="auto: 80% of current bill"></div>
+      <div><label class="label">Appliance to adjust</label>
+        <select id="in-focus" class="field mt-1"></select></div>
+      <div class="md:col-span-2"><label class="label">Monthly kWh history (oldest first)</label>
+        <input id="in-history" class="field mt-1" placeholder="380, 430, 495, 560, 600, 623"></div>
+    </div>
+    <button id="applyBtn" class="btn-primary mt-4"><i data-lucide="play"></i>Apply &amp; recalculate</button>
+  </div>
+
+  <div class="grid gap-5 lg:grid-cols-3 mt-5">
+    <div class="card reveal"><p class="label mb-2">Where the energy goes</p><div id="ch-donut"></div></div>
+    <div class="card reveal"><p class="label mb-4">Top consumers</p><div id="top-list"></div></div>
+    <div class="card reveal"><p class="label mb-4">Savings tips</p><div id="tips-list"></div>
+      <p class="hint mt-3">Each tip re-evaluates the slab bill, so it counts the highest-priced units you stop buying.</p></div>
+  </div>
+</section>
+
+<!-- ================= 2. APPLIANCES & ERRORS ================= -->
+<section id="appliances">
+  <h2 class="section-title"><i data-lucide="plug"></i>Appliances &amp; error propagation</h2>
+  <p class="hint mb-4">Concept: E = P·t/1000 carries uncertainty from both the rated power and the usage hours. First-order propagation (partial derivatives) gives a worst-case bound, and root-sum-square gives the realistic figure for independent errors.</p>
+  <div class="grid gap-5 xl:grid-cols-3">
+    <div class="card reveal">
+      <p class="label mb-3">Your appliances (editable)</p>
+      <div class="scroll-x"><table class="tbl"><thead><tr><th>Appliance</th><th>Power (W)</th><th>Hours/day</th></tr></thead>
+        <tbody id="inputs-body"></tbody></table></div>
+    </div>
+    <div class="card reveal xl:col-span-2">
+      <p class="label mb-3">Monthly consumption with uncertainty</p>
+      <div class="scroll-x"><table class="tbl"><thead><tr><th>Appliance</th><th>kWh / month</th><th>Worst case</th><th>RSS</th><th>Main error source</th><th style="min-width:110px">Share</th></tr></thead>
+        <tbody id="err-body"></tbody></table></div>
+      <p class="hint mt-3" id="err-total"></p>
+    </div>
+  </div>
+  <div class="card reveal mt-5"><p class="label mb-2">Error size per appliance</p><div id="ch-err"></div></div>
+</section>
+
+<!-- ================= 3. TARGET BILL ================= -->
+<section id="target">
+  <h2 class="section-title"><i data-lucide="target"></i>Target bill: how many hours?</h2>
+  <p class="hint mb-4">Concept: solve f(h) = Bill(h) − target = 0. The Intermediate Value Theorem proves a solution exists, then Bisection, False Position, Newton-Raphson and Fixed Point Iteration find it and are compared.</p>
+  <div class="grid gap-5 lg:grid-cols-3">
+    <div class="card reveal">
+      <p class="label">Allowed usage</p>
+      <p class="stat text-volt mt-2" id="tg-hours">0</p>
+      <p class="hint mt-1" id="tg-sub">&nbsp;</p>
+      <div class="mt-5" id="tg-ivt"></div>
+    </div>
+    <div class="card reveal lg:col-span-2">
+      <p class="label mb-3">Root-finding methods compared</p>
+      <div class="scroll-x"><table class="tbl"><thead><tr><th>Method</th><th>Root (h/day)</th><th>Iterations</th><th>Error vs reference</th><th>|f(root)|</th><th></th></tr></thead>
+        <tbody id="tg-body"></tbody></table></div>
+    </div>
+  </div>
+  <div class="card reveal mt-5"><p class="label mb-2">Convergence (error per iteration, log scale)</p><div id="ch-conv"></div></div>
+</section>
+
+<!-- ================= 4. FORECAST ================= -->
+<section id="forecast">
+  <h2 class="section-title"><i data-lucide="trending-up"></i>Consumption forecast</h2>
+  <p class="hint mb-4">Concept: monthly readings are equally spaced, so Newton Backward extrapolates from the latest month. Lagrange and Divided Differences must agree with it. A fitted linear model iterated with Fixed Point Iteration gives a second opinion.</p>
+  <div class="grid gap-5 lg:grid-cols-3">
+    <div class="card reveal lg:col-span-2"><p class="label mb-2">History and prediction</p><div id="ch-forecast"></div></div>
+    <div class="card reveal">
+      <p class="label mb-3">Interpolation methods</p>
+      <div class="scroll-x"><table class="tbl"><thead><tr><th>Method</th><th>Next month</th><th>Error est.</th></tr></thead><tbody id="fc-body"></tbody></table></div>
+      <div class="mt-4" id="fc-iter"></div>
+    </div>
+  </div>
+  <div class="grid gap-5 lg:grid-cols-3 mt-5">
+    <div class="card reveal">
+      <p class="label" id="rd-label">Estimated meter reading</p>
+      <p class="stat text-iris mt-2" id="rd-value">0</p>
+      <p class="hint mt-1">Readings were taken on irregular days, so Newton Forward/Backward cannot be used.</p>
+      <div class="scroll-x mt-3"><table class="tbl"><thead><tr><th>Method</th><th>Value (kWh)</th></tr></thead><tbody id="rd-body"></tbody></table></div>
+    </div>
+    <div class="card reveal lg:col-span-2"><p class="label mb-2">Rate of change of the meter (numerical differentiation)</p><div id="ch-rate"></div></div>
+  </div>
+</section>
+
+<!-- ================= 5. DAILY LOAD ================= -->
+<section id="load">
+  <h2 class="section-title"><i data-lucide="activity"></i>Daily load simulation</h2>
+  <p class="hint mb-4">Concept: dP/dt = k(P<sub>target</sub> − P) and dE/dt = P are solved with Runge-Kutta 4. The result is cross-checked by integrating power (Trapezoidal, Simpson) and by differentiating energy.</p>
+  <div class="grid gap-5 sm:grid-cols-2 xl:grid-cols-4" id="ld-stats"></div>
+  <div class="grid gap-5 lg:grid-cols-2 mt-5">
+    <div class="card reveal"><p class="label mb-2">Power demand (kW)</p><div id="ch-load"></div></div>
+    <div class="card reveal"><p class="label mb-2">Energy used so far (kWh)</p><div id="ch-energy"></div></div>
+  </div>
+  <div class="card reveal mt-5">
+    <p class="label mb-3">ODE solvers compared (24 h energy)</p>
+    <div class="scroll-x"><table class="tbl"><thead><tr><th>Method</th><th>Daily kWh</th><th>Error vs fine-step reference</th></tr></thead><tbody id="ld-body"></tbody></table></div>
+  </div>
+</section>
+
+<!-- ================= 6. BEST HOURS ================= -->
+<section id="schedule">
+  <h2 class="section-title"><i data-lucide="clock"></i>Best hours to run appliances</h2>
+  <p class="hint mb-4">Concept: the cost of a run is power × ∫tariff dt (Simpson's rule). Golden Section Search finds the start time that minimises it. Green lines mark the chosen start times.</p>
+  <div class="grid gap-5 lg:grid-cols-3">
+    <div class="card reveal lg:col-span-2"><p class="label mb-2">Electricity price through the day (Rs/kWh)</p><div id="ch-tariff"></div></div>
+    <div class="card reveal"><p class="label">Total monthly saving</p><p class="stat text-leaf mt-2" id="sc-total">0</p>
+      <p class="hint mt-1">from shifting appliances to their cheapest window</p></div>
+  </div>
+  <div class="card reveal mt-5">
+    <div class="scroll-x"><table class="tbl"><thead><tr><th>Appliance</th><th>Now</th><th>Best window</th><th>Cost/day now</th><th>Cost/day best</th><th>Saving / month</th><th>Search steps</th></tr></thead>
+      <tbody id="sc-body"></tbody></table></div>
+  </div>
+</section>
+
+<!-- ================= 7. CALIBRATION ================= -->
+<section id="calibration">
+  <h2 class="section-title"><i data-lucide="sliders-horizontal"></i>Appliance calibration (LU)</h2>
+  <p class="hint mb-4">Concept: each day gives one equation (hours × power = meter kWh). LU Decomposition with pivoting solves the system. The same factorisation is reused to show how a ±1% meter error spreads into each appliance's power. Sample data shown.</p>
+  <div class="grid gap-5 sm:grid-cols-2 xl:grid-cols-4" id="cal-stats"></div>
+  <div class="card reveal mt-5">
+    <div class="scroll-x"><table class="tbl"><thead><tr><th>Appliance</th><th>Estimated power</th><th>Range from meter accuracy</th></tr></thead><tbody id="cal-body"></tbody></table></div>
+  </div>
+</section>
+
+<!-- ================= 8. METHOD LAB ================= -->
+<section id="lab">
+  <h2 class="section-title"><i data-lucide="flask-conical"></i>Method lab: errors against exact answers</h2>
+  <p class="hint mb-4">Every test uses a demand curve whose derivative, integral and ODE solution are known exactly, so each method's true error is measured, not guessed.</p>
+  <div class="grid gap-5 lg:grid-cols-2">
+    <div class="card reveal"><p class="label mb-1">Numerical differentiation</p><p class="hint mb-3" id="lab-diff-note"></p>
+      <div class="scroll-x"><table class="tbl"><thead><tr><th>Method</th><th>Value</th><th>True error</th></tr></thead><tbody id="lab-diff"></tbody></table></div></div>
+    <div class="card reveal"><p class="label mb-1">Numerical integration</p><p class="hint mb-3" id="lab-int-note"></p>
+      <div class="scroll-x"><table class="tbl"><thead><tr><th>Method</th><th>Value</th><th>True error</th><th>Estimated error</th></tr></thead><tbody id="lab-int"></tbody></table></div></div>
+  </div>
+  <div class="grid gap-5 lg:grid-cols-2 mt-5">
+    <div class="card reveal"><p class="label mb-1">ODE solvers (observed order of accuracy)</p><p class="hint mb-3">Order ≈ 1 (Euler), 2 (Improved Euler), 4 (Runge-Kutta).</p>
+      <div class="scroll-x"><table class="tbl"><thead><tr><th>Method</th><th>Steps</th><th>Error</th><th>Order</th></tr></thead><tbody id="lab-ode"></tbody></table></div></div>
+    <div class="card reveal"><p class="label mb-2">ODE error vs number of steps (log scale)</p><div id="ch-ode"></div></div>
+  </div>
+  <div class="card reveal mt-5"><p class="label mb-1">Interpolation</p><p class="hint mb-3" id="lab-ip-note"></p>
+    <div class="scroll-x"><table class="tbl"><thead><tr><th>Samples</th><th>Method</th><th>Value</th><th>True error</th></tr></thead><tbody id="lab-ip"></tbody></table></div></div>
+</section>
+
+<!-- ================= 9. PROPOSAL COVERAGE ================= -->
+<section id="coverage">
+  <h2 class="section-title"><i data-lucide="list-checks"></i>Proposal coverage</h2>
+  <p class="hint mb-4">Every numerical concept from the proposal, where you can see it on this dashboard, and where it lives in the code.</p>
+  <div class="card reveal">
+    <div class="scroll-x"><table class="tbl">
+      <thead><tr><th>Proposal concept</th><th>Where it appears</th><th>Code</th><th></th></tr></thead>
+      <tbody>
+        <tr><td><b>Errors and propagation</b></td><td>Appliances &amp; Errors, bill ± range</td><td>errors.py</td><td><span class="badge badge-ok">done</span></td></tr>
+        <tr><td><b>Intermediate Value Theorem</b></td><td>Target Bill (sign-change panel)</td><td>root_finding.ivt_check</td><td><span class="badge badge-ok">done</span></td></tr>
+        <tr><td><b>Bisection</b></td><td>Target Bill table and convergence chart</td><td>root_finding.bisection</td><td><span class="badge badge-ok">done</span></td></tr>
+        <tr><td><b>False Position</b></td><td>Target Bill table and convergence chart</td><td>root_finding.false_position</td><td><span class="badge badge-ok">done</span></td></tr>
+        <tr><td><b>Newton-Raphson</b></td><td>Target Bill table and convergence chart</td><td>root_finding.newton_raphson</td><td><span class="badge badge-ok">done</span></td></tr>
+        <tr><td><b>Fixed Point Iteration</b></td><td>Target Bill table, Forecast (iterated model)</td><td>root_finding.fixed_point</td><td><span class="badge badge-ok">done</span></td></tr>
+        <tr><td><b>Newton Forward / Backward</b></td><td>Forecast (next month), Method Lab</td><td>interpolation.newton_*</td><td><span class="badge badge-ok">done</span></td></tr>
+        <tr><td><b>Lagrange / Divided Differences</b></td><td>Forecast table, irregular meter readings, Method Lab</td><td>interpolation.lagrange, newton_divided</td><td><span class="badge badge-ok">done</span></td></tr>
+        <tr><td><b>Numerical Differentiation</b></td><td>Rate-of-change chart, peak power, Method Lab</td><td>calculus.py (differentiation)</td><td><span class="badge badge-ok">done</span></td></tr>
+        <tr><td><b>Trapezoidal / Simpson's Rules</b></td><td>Daily Load energy check, tariff cost, Method Lab</td><td>calculus.py (integration)</td><td><span class="badge badge-ok">done</span></td></tr>
+        <tr><td><b>Euler / Improved Euler</b></td><td>Daily Load solver table, Method Lab</td><td>ode.py</td><td><span class="badge badge-ok">done</span></td></tr>
+        <tr><td><b>Runge-Kutta</b></td><td>Daily Load curve, Method Lab</td><td>ode.runge_kutta4</td><td><span class="badge badge-ok">done</span></td></tr>
+        <tr><td><b>Golden Section Search</b></td><td>Best Hours</td><td>optimization.golden_section</td><td><span class="badge badge-ok">done</span></td></tr>
+        <tr><td><b>LU Decomposition</b></td><td>Calibration (also the forecast's least squares)</td><td>linear_algebra.py</td><td><span class="badge badge-ok">done</span></td></tr>
+      </tbody></table></div>
+  </div>
+  <div class="card reveal mt-5">
+    <p class="label mb-3">Example outputs listed in the proposal</p>
+    <div class="grid gap-3 md:grid-cols-2 text-sm">
+      <div>Predicted monthly electricity bill <span class="text-slate-500">→ Overview</span></div>
+      <div>Which appliances consume the most <span class="text-slate-500">→ Overview, Appliances</span></div>
+      <div>Expected consumption next month <span class="text-slate-500">→ Overview, Forecast</span></div>
+      <div>Best hours to operate appliances <span class="text-slate-500">→ Best Hours</span></div>
+      <div>How much money you could save <span class="text-slate-500">→ Overview, Best Hours, tips</span></div>
+      <div>Comparison between methods and their errors <span class="text-slate-500">→ Target Bill, Daily Load, Method Lab</span></div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'energy/js/dashboard.js' %}"></script>
+{% endblock %}
